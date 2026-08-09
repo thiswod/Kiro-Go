@@ -44,6 +44,12 @@ func looksLikeKiroAPIKey(value string) bool {
 	return strings.HasPrefix(value, "ksk_")
 }
 
+func isBuilderIDWithoutProfile(account *config.Account) bool {
+	return account != nil &&
+		strings.EqualFold(strings.TrimSpace(account.Provider), "BuilderId") &&
+		strings.TrimSpace(account.ProfileArn) == ""
+}
+
 // RequestLog stores details about a single API request (success or failure).
 type RequestLog struct {
 	Time      int64   `json:"time"`      // Unix timestamp
@@ -333,6 +339,11 @@ func (h *Handler) refreshAllAccounts() {
 			continue
 		}
 		if accountBearerToken(account) == "" {
+			continue
+		}
+		// Builder ID accounts can generate without a profile ARN, but their
+		// profile and REST metadata endpoints reject profile discovery.
+		if isBuilderIDWithoutProfile(account) {
 			continue
 		}
 
@@ -626,6 +637,9 @@ func (h *Handler) refreshModelsCache() {
 	aggregated := make([]ModelInfo, 0)
 	for i := range accounts {
 		account := &accounts[i]
+		if isBuilderIDWithoutProfile(account) {
+			continue
+		}
 		if err := h.ensureValidToken(account); err != nil {
 			logger.Warnf("[ModelsCache] Skip %s token refresh failed: %v", account.Email, err)
 			h.handleAccountFailure(account, err)

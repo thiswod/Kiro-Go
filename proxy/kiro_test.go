@@ -187,6 +187,57 @@ func TestParseEventStreamNilCallbackFieldsAreNoOp(t *testing.T) {
 	}
 }
 
+func TestParseEventStreamMeteringEventCompletesBuilderIDStream(t *testing.T) {
+	stream := bytes.NewReader(bytes.Join([][]byte{
+		awsEventStreamFrame(t, "assistantResponseEvent", map[string]interface{}{"content": "done"}),
+		awsEventStreamFrame(t, "meteringEvent", map[string]interface{}{"usage": 1.25}),
+	}, nil))
+
+	var content string
+	var stopReason string
+	var credits float64
+	err := parseEventStream(stream, &KiroStreamCallback{
+		OnText:       func(text string, _ bool) { content += text },
+		OnStopReason: func(reason string) { stopReason = reason },
+		OnCredits:    func(value float64) { credits = value },
+	})
+	if err != nil {
+		t.Fatalf("unexpected parse error: %v", err)
+	}
+	if content != "done" {
+		t.Fatalf("content = %q, want done", content)
+	}
+	if stopReason != "end_turn" {
+		t.Fatalf("stopReason = %q, want end_turn", stopReason)
+	}
+	if credits != 1.25 {
+		t.Fatalf("credits = %v, want 1.25", credits)
+	}
+	if err := classifyStreamIntegrity(len(content), 0, stopReason, false); err != nil {
+		t.Fatalf("metering-terminated stream must be complete: %v", err)
+	}
+}
+
+func TestParseEventStreamMetadataStopReasonOverridesMeteringFallback(t *testing.T) {
+	stream := bytes.NewReader(bytes.Join([][]byte{
+		awsEventStreamFrame(t, "assistantResponseEvent", map[string]interface{}{"content": "done"}),
+		awsEventStreamFrame(t, "meteringEvent", map[string]interface{}{"usage": 1.25}),
+		awsEventStreamFrame(t, "metadataEvent", map[string]interface{}{"stopReason": "max_tokens"}),
+	}, nil))
+
+	var stopReasons []string
+	err := parseEventStream(stream, &KiroStreamCallback{
+		OnText:       func(string, bool) {},
+		OnStopReason: func(reason string) { stopReasons = append(stopReasons, reason) },
+	})
+	if err != nil {
+		t.Fatalf("unexpected parse error: %v", err)
+	}
+	if len(stopReasons) != 1 || stopReasons[0] != "max_tokens" {
+		t.Fatalf("stopReasons = %v, want [max_tokens]", stopReasons)
+	}
+}
+
 func TestParseEventStreamPreservesInterleavedToolInputs(t *testing.T) {
 	var stream bytes.Buffer
 	for _, event := range []map[string]interface{}{

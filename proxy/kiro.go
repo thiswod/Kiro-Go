@@ -578,6 +578,8 @@ func parseEventStreamTracked(body io.Reader, callback *KiroStreamCallback) (emit
 	var totalCredits float64
 	var contextUsagePercentages []float64
 	var sawOutput bool
+	var sawMetering bool
+	var sawStopReason bool
 	pending := &pendingToolUses{}
 	trackedCallback := *callback
 	originalOnToolUse := trackedCallback.OnToolUse
@@ -666,6 +668,7 @@ func parseEventStreamTracked(body io.Reader, callback *KiroStreamCallback) (emit
 				return emitted, toolErr
 			}
 		case "meteringEvent":
+			sawMetering = true
 			if usage, ok := event["usage"].(float64); ok {
 				totalCredits += usage
 			}
@@ -678,6 +681,7 @@ func parseEventStreamTracked(body io.Reader, callback *KiroStreamCallback) (emit
 			// standalone stop reason event type. Its absence after content is
 			// how callers detect a truncated stream.
 			if reason := firstStringField(event, "stopReason", "stop_reason"); reason != "" && callback.OnStopReason != nil {
+				sawStopReason = true
 				callback.OnStopReason(reason)
 			}
 		}
@@ -689,6 +693,12 @@ func parseEventStreamTracked(body io.Reader, callback *KiroStreamCallback) (emit
 	}
 	if !sawOutput {
 		return emitted, errEmptyKiroStream
+	}
+	// Builder ID / Q CLI streams can end with meteringEvent instead of a
+	// metadataEvent. Synthesize completion only after clean EOF, preserving any
+	// real stop reason if both event types were present.
+	if sawMetering && !sawStopReason && callback.OnStopReason != nil {
+		callback.OnStopReason("end_turn")
 	}
 	if callback.OnCredits != nil && totalCredits > 0 {
 		callback.OnCredits(totalCredits)

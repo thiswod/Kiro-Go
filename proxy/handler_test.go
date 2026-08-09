@@ -13,6 +13,27 @@ import (
 	"time"
 )
 
+func TestIsBuilderIDWithoutProfile(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		account *config.Account
+		want    bool
+	}{
+		{name: "builder id without profile", account: &config.Account{Provider: "BuilderId"}, want: true},
+		{name: "builder id is case insensitive", account: &config.Account{Provider: " builderid "}, want: true},
+		{name: "builder id with profile", account: &config.Account{Provider: "BuilderId", ProfileArn: "arn:aws:codewhisperer:us-east-1:123456789012:profile/test"}},
+		{name: "social without profile", account: &config.Account{Provider: "Google", AuthMethod: "social"}},
+		{name: "idc without profile", account: &config.Account{Provider: "Enterprise", AuthMethod: "idc"}},
+		{name: "nil account", account: nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := isBuilderIDWithoutProfile(tc.account); got != tc.want {
+				t.Fatalf("isBuilderIDWithoutProfile() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestThinkingSourceReasoningFirst(t *testing.T) {
 	var source thinkingStreamSource
 
